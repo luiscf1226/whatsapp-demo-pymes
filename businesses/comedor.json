@@ -1,0 +1,101 @@
+{
+  "id": "comedor",
+  "name": "Comedor La Esquina",
+  "tagline": "Baleadas, desayunos y almuerzos típicos (negocio de ejemplo)",
+  "flow": "orders",
+  "currency": "L",
+  "timezone": "America/Tegucigalpa",
+  "location": "Barrio El Centro, media cuadra al sur del parque (dirección de ejemplo)",
+  "staffName": "Doña Marta",
+  "hours": {
+    "lunes": "07:00-20:00",
+    "martes": "07:00-20:00",
+    "miercoles": "07:00-20:00",
+    "jueves": "07:00-20:00",
+    "viernes": "07:00-21:00",
+    "sabado": "08:00-21:00",
+    "domingo": null
+  },
+  "catalogTitle": "Menú",
+  "catalog": [
+    {
+      "id": "baleada-sencilla",
+      "name": "Baleada sencilla",
+      "description": "Frijoles, queso y mantequilla",
+      "price": 25,
+      "aliases": ["sencilla", "baleada sencilla"]
+    },
+    {
+      "id": "baleada-con-todo",
+      "name": "Baleada con todo",
+      "description": "Frijoles, queso, mantequilla, huevo y aguacate",
+      "price": 45,
+      "aliases": ["con todo", "baleada con todo", "especial"]
+    },
+    {
+      "id": "pastelitos",
+      "name": "Orden de pastelitos de carne",
+      "description": "3 pastelitos con encurtido",
+      "price": 60,
+      "aliases": ["pastelito", "pastelitos", "orden de pastelitos"]
+    },
+    {
+      "id": "pollo-tajadas",
+      "name": "Pollo con tajadas",
+      "description": "Pollo frito, tajadas, repollo y aderezo",
+      "price": 120,
+      "aliases": ["pollo", "tajada", "pollo con tajadas"]
+    },
+    {
+      "id": "horchata",
+      "name": "Horchata",
+      "description": "Vaso de 16 oz",
+      "price": 25,
+      "aliases": ["horchata"]
+    },
+    {
+      "id": "licuado",
+      "name": "Licuado de banano",
+      "description": "Vaso de 16 oz",
+      "price": 35,
+      "aliases": ["licuado", "licuado de banano"]
+    }
+  ],
+  "delivery": {
+    "enabled": true,
+    "fee": 40,
+    "etaMinutes": 40,
+    "area": "Barrio El Centro y colonias vecinas"
+  },
+  "pickupEtaMinutes": 20,
+  "paymentInfo": "Pagas en efectivo al recibir o por transferencia.",
+  "faqs": [
+    {
+      "keywords": ["delivery", "domicilio", "envio", "envian", "llevan", "reparten"],
+      "answer": "Sí, hacemos entregas a domicilio en Barrio El Centro y colonias vecinas. El envío cuesta L 40 y tarda unos 40 minutos."
+    },
+    {
+      "keywords": ["pago", "pagar", "tarjeta", "transferencia", "efectivo"],
+      "answer": "Aceptamos efectivo y transferencia. Por ahora no aceptamos tarjeta."
+    },
+    {
+      "keywords": ["vegetariano", "vegetariana", "sin carne"],
+      "answer": "La baleada sencilla y la baleada con todo no llevan carne."
+    },
+    {
+      "keywords": ["evento", "eventos", "catering", "por mayor"],
+      "answer": "Sí atendemos pedidos grandes para eventos con 2 días de anticipación. Escribe *persona* y Doña Marta te cotiza."
+    }
+  ],
+  "handoffKeywords": [
+    "persona",
+    "humano",
+    "asesor",
+    "encargado",
+    "encargada",
+    "hablar con alguien",
+    "queja",
+    "reclamo",
+    "problema"
+  ]
+}

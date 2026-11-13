@@ -1,0 +1,16 @@
+{
+  "name": "@evo-ai/whatsapp-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Demo de Evo AI: asistente de WhatsApp para pymes, con simulador web y webhook de WhatsApp Cloud API.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "capturas": "node scripts/capturas.mjs"
+  }
+}

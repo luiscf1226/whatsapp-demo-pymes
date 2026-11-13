@@ -1,0 +1,35 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "15550783881",
+              "phone_number_id": "106540352242922"
+            },
+            "contacts": [
+              {
+                "profile": { "name": "Ana Prueba" },
+                "wa_id": "50499990000"
+              }
+            ],
+            "messages": [
+              {
+                "from": "50499990000",
+                "id": "wamid.HBgLNTA0OTk5OTAwMDAVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA=",
+                "timestamp": "1763050000",
+                "text": { "body": "Hola, quiero 2 baleadas sencillas y 1 horchata" },
+                "type": "text"
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

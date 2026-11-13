@@ -1,0 +1,77 @@
+{
+  "id": "barberia",
+  "name": "Barbería Punto Fino",
+  "tagline": "Cortes y barba con cita (negocio de ejemplo)",
+  "flow": "appointments",
+  "currency": "L",
+  "timezone": "America/Tegucigalpa",
+  "location": "Centro comercial de ejemplo, local 12, San Pedro Sula (dirección de ejemplo)",
+  "staffName": "Kevin",
+  "hours": {
+    "lunes": null,
+    "martes": "09:00-18:00",
+    "miercoles": "09:00-18:00",
+    "jueves": "09:00-18:00",
+    "viernes": "09:00-19:00",
+    "sabado": "08:00-19:00",
+    "domingo": "09:00-13:00"
+  },
+  "catalogTitle": "Servicios",
+  "catalog": [
+    {
+      "id": "corte",
+      "name": "Corte de cabello",
+      "description": "Corte clásico o degradado, 45 min",
+      "price": 150,
+      "aliases": ["corte", "corte de cabello", "degradado", "pelo"]
+    },
+    {
+      "id": "barba",
+      "name": "Arreglo de barba",
+      "description": "Perfilado y toalla caliente, 30 min",
+      "price": 100,
+      "aliases": ["barba", "arreglo de barba"]
+    },
+    {
+      "id": "combo",
+      "name": "Corte + barba",
+      "description": "El combo completo, 1 hora",
+      "price": 220,
+      "aliases": ["combo", "corte y barba", "corte + barba"]
+    }
+  ],
+  "appointments": {
+    "slotMinutes": 60,
+    "daysAhead": 3
+  },
+  "paymentInfo": "Pagas en el local, en efectivo o con tarjeta.",
+  "faqs": [
+    {
+      "keywords": ["sin cita", "llegar directo", "walk in"],
+      "answer": "Puedes llegar sin cita, pero quienes tienen cita pasan primero."
+    },
+    {
+      "keywords": ["pago", "pagar", "tarjeta", "efectivo"],
+      "answer": "Aceptamos efectivo y tarjeta en el local."
+    },
+    {
+      "keywords": ["parqueo", "estacionamiento", "parquear"],
+      "answer": "Sí, el centro comercial tiene parqueo gratis."
+    },
+    {
+      "keywords": ["ninos", "nino", "infantil"],
+      "answer": "Sí cortamos a niños desde los 3 años, mismo precio que el corte de cabello."
+    }
+  ],
+  "handoffKeywords": [
+    "persona",
+    "humano",
+    "asesor",
+    "encargado",
+    "barbero",
+    "hablar con alguien",
+    "queja",
+    "reclamo",
+    "problema"
+  ]
+}

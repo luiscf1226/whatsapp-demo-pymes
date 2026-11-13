@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Simulador WhatsApp</title>
+    <meta
+      name="description"
+      content="Demo de Evo AI: asistente de WhatsApp para pymes de Honduras."
+    />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">E</span>
+        <div>
+          <strong>Evo AI</strong>
+          <span class="brand-sub">Asistente de WhatsApp · demo</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <label class="field-inline">
+          <span>Negocio</span>
+          <select id="business-select" aria-label="Negocio de ejemplo"></select>
+        </label>
+        <a class="link-button" href="/oferta">Ver la oferta</a>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="phone-column" aria-label="Simulador de chat">
+        <div class="phone">
+          <div class="chat-header">
+            <span class="avatar" id="chat-avatar" aria-hidden="true">C</span>
+            <div class="chat-title">
+              <strong id="chat-name">Negocio</strong>
+              <span id="chat-status">asistente virtual</span>
+            </div>
+            <button type="button" class="icon-button" id="reset-button" title="Empezar de nuevo">
+              Reiniciar
+            </button>
+          </div>
+          <div class="chat-body" id="chat-body" aria-live="polite"></div>
+          <form class="composer" id="composer" autocomplete="off">
+            <input
+              id="composer-input"
+              type="text"
+              placeholder="Escribe un mensaje"
+              aria-label="Mensaje"
+              maxlength="500"
+            />
+            <button type="submit" class="send-button" aria-label="Enviar">➤</button>
+          </form>
+        </div>
+        <div class="chips-block">
+          <p class="hint">Frases de prueba (toca para enviarlas en orden):</p>
+          <div class="chips" id="chips"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Panel del negocio">
+        <div class="panel-head">
+          <h1>Panel del negocio</h1>
+          <p>Lo que el dueño ve mientras el bot atiende. Se actualiza solo.</p>
+        </div>
+
+        <article class="card">
+          <h2>Derivaciones a una persona <span class="count" id="handoff-count">0</span></h2>
+          <div id="handoffs" class="stack"></div>
+        </article>
+
+        <article class="card">
+          <h2 id="records-title">Pedidos <span class="count" id="records-count">0</span></h2>
+          <div id="records" class="stack"></div>
+        </article>
+
+        <article class="card">
+          <h2>Conversaciones <span class="count" id="conversation-count">0</span></h2>
+          <div id="conversations" class="stack"></div>
+        </article>
+      </section>
+    </main>
+
+    <script src="/assets/app.js" type="module"></script>
+  </body>
+</html>
