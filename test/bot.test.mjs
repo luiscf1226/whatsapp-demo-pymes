@@ -148,11 +148,39 @@ describe('frases que no deben descarrilar la demo', () => {
     assert.equal(store.snapshot('comedor').conversations[0].mode, 'bot');
   });
 
-  it('"persona" solo también pide hablar con alguien', () => {
+  it('"persona", "persona por favor" o "pásame con alguien" piden hablar con alguien', () => {
+    for (const phrase of ['persona', 'persona por favor', 'Pásame con alguien']) {
+      const { bot } = setup();
+      const send = chat(bot, 'comedor');
+      send('Hola');
+      assert.match(send(phrase), /Te paso con Doña Marta/, phrase);
+    }
+  });
+
+  it('el límite de 50 cuenta lo que ya está en el pedido', () => {
     const { bot } = setup();
     const send = chat(bot, 'comedor');
-    send('Hola');
-    assert.match(send('persona'), /Te paso con Doña Marta/);
+    send('40 horchatas');
+    assert.match(send('40 horchatas'), /Para más de 50 unidades/);
+  });
+
+  it('"quiero cancelar mi pedido" después de confirmar pasa a una persona', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    send('1 horchata');
+    send('listo');
+    send('2');
+    send('Luis');
+    send('confirmar');
+    assert.match(send('quiero cancelar mi pedido'), /Te paso con Doña Marta/);
+    assert.match(store.snapshot('comedor').handoffs[0].reason, /cancelar un pedido/);
+  });
+
+  it('"quiero cancelar" a media orden cancela', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'comedor');
+    send('2 horchatas');
+    assert.match(send('quiero cancelar'), /Listo, lo cancelé/);
   });
 });
 
@@ -181,6 +209,16 @@ describe('citas en la barbería', () => {
     other('cita');
     other('1');
     assert.doesNotMatch(other('2'), /1\. 9:00 a\. m\./, 'el horario apartado ya no se ofrece');
+  });
+
+  it('una pregunta con "cita" empieza a agendar', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'barberia');
+    send('Hola');
+    assert.match(
+      send('¿Tienen cita para corte hoy?'),
+      /\*Corte de cabello\*\. ¿Qué día te queda bien\?/,
+    );
   });
 
   it('entiende el nombre del día y ofrece todos los horarios del sábado', () => {
@@ -239,5 +277,6 @@ describe('lectura de mensajes', () => {
     assert.deepEqual(read('2 órdenes de pastelitos'), [['pastelitos', 2]]);
     assert.deepEqual(read('una docena de baleadas sencillas'), [['baleada-sencilla', 12]]);
     assert.deepEqual(read('media docena de sencillas'), [['baleada-sencilla', 6]]);
+    assert.deepEqual(read('2 docenas de pastelitos'), [['pastelitos', 24]]);
   });
 });

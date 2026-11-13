@@ -76,7 +76,7 @@ Para conectarlo a un número de prueba de Meta:
    campo **messages**.
 7. Escribe al número de prueba desde un número agregado como destinatario.
 
-Con token y Phone number ID configurados, el servidor no arranca sin `WHATSAPP_APP_SECRET` ni
+En cuanto hay verify token o token de acceso, el servidor no arranca sin `WHATSAPP_APP_SECRET` ni
 `PANEL_TOKEN`. Rechaza webhooks sin firma válida (`X-Hub-Signature-256`) y pide la contraseña del
 panel en todo menos `/webhook` y `/health`, así el túnel público no expone los chats.
 

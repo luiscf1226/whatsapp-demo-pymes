@@ -152,15 +152,10 @@ export async function handleWebhookPost({
   seenMessageIds,
   log = console,
 }) {
-  if (config.appSecret) {
-    if (!isValidSignature(rawBody, signatureHeader, config.appSecret)) {
-      return { status: 401, body: 'Firma inválida' };
-    }
-  } else if (config.canSend) {
-    log.error(
-      'WHATSAPP_APP_SECRET falta: se rechazan webhooks sin firma cuando el envío real está activo.',
-    );
-    return { status: 500, body: 'Falta WHATSAPP_APP_SECRET' };
+  // createApp refuses to start without an app secret once WhatsApp is connected, so an unset
+  // secret here means a local dry run.
+  if (config.appSecret && !isValidSignature(rawBody, signatureHeader, config.appSecret)) {
+    return { status: 401, body: 'Firma inválida' };
   }
 
   let payload;

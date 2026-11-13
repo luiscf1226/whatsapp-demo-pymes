@@ -69,7 +69,9 @@ function quantityBefore(tokens, start) {
   for (let index = start - 1; index >= 0 && index >= start - 4; index -= 1) {
     const quantity = parseQuantityToken(tokens[index]);
     if (quantity !== null) {
-      return tokens[index] === 'docena' && tokens[index - 1] === 'media' ? 6 : quantity;
+      if (tokens[index] !== 'docena') return quantity;
+      if (tokens[index - 1] === 'media') return 6;
+      return quantity * (parseQuantityToken(tokens[index - 1]) ?? 1);
     }
     if (!FILLER_TOKENS.has(tokens[index])) return null;
   }

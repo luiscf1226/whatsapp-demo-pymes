@@ -65,7 +65,7 @@ async function readJson(request) {
 
 /** HTTP Basic auth with any user name and PANEL_TOKEN as the password. */
 function hasPanelAccess(request, panelToken) {
-  const match = /^Basic (.+)$/.exec(request.headers.authorization ?? '');
+  const match = /^basic (.+)$/i.exec(request.headers.authorization ?? '');
   if (!match) return false;
   const decoded = Buffer.from(match[1], 'base64').toString('utf8');
   const password = Buffer.from(decoded.slice(decoded.indexOf(':') + 1));
@@ -98,14 +98,16 @@ export function createApp({
   sender,
   log = console,
 } = {}) {
-  if (whatsapp.canSend && !whatsapp.appSecret) {
+  // Once Meta can reach the webhook, the server is on a public URL: sign webhooks and lock the panel.
+  const connected = whatsapp.canSend || Boolean(whatsapp.verifyToken);
+  if (connected && !whatsapp.appSecret) {
     throw new Error(
-      'Con WHATSAPP_ACCESS_TOKEN configurado también hace falta WHATSAPP_APP_SECRET.',
+      'Con WhatsApp conectado (token de verificación o de acceso) hace falta WHATSAPP_APP_SECRET.',
     );
   }
-  if (whatsapp.canSend && !panelToken) {
+  if (connected && !panelToken) {
     throw new Error(
-      'Con WHATSAPP_ACCESS_TOKEN configurado también hace falta PANEL_TOKEN, para que nadie más abra el panel.',
+      'Con WhatsApp conectado (token de verificación o de acceso) hace falta PANEL_TOKEN, para que nadie más abra el panel.',
     );
   }
   const bot = createBot({ businesses, store, now });

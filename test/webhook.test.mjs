@@ -13,6 +13,11 @@ const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta
 const textMessage = fixture('whatsapp-text-message.json');
 const statusUpdate = fixture('whatsapp-status-update.json');
 const quietLog = { log() {}, error() {} };
+const PANEL_TOKEN = 'clave-del-panel';
+const basicAuth = (password) => ({
+  Authorization: `Basic ${Buffer.from(`luis:${password}`).toString('base64')}`,
+});
+const panel = basicAuth(PANEL_TOKEN);
 
 function recordingSender() {
   const sent = [];
@@ -40,6 +45,7 @@ describe('webhook de WhatsApp Cloud API', () => {
         WHATSAPP_APP_SECRET: APP_SECRET,
         WHATSAPP_BUSINESS_ID: 'comedor',
       }),
+      panelToken: PANEL_TOKEN,
       sender,
       log: quietLog,
     });
@@ -87,7 +93,9 @@ describe('webhook de WhatsApp Cloud API', () => {
       /2 × Baleada sencilla — L 50[\s\S]*1 × Horchata — L 25[\s\S]*Subtotal: \*L 75\*/,
     );
 
-    const state = await (await fetch(`${baseUrl}/api/state?business=comedor`)).json();
+    const state = await (
+      await fetch(`${baseUrl}/api/state?business=comedor`, { headers: panel })
+    ).json();
     const conversation = state.conversations.find((c) => c.id === '50499990000');
     assert.equal(conversation.channel, 'whatsapp');
     assert.equal(conversation.profileName, 'Ana Prueba');
@@ -149,13 +157,13 @@ describe('webhook de WhatsApp Cloud API', () => {
   it('la API del simulador solo acepta JSON', async () => {
     const response = await fetch(`${baseUrl}/api/simulator/message`, {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
+      headers: { ...panel, 'Content-Type': 'text/plain' },
       body: JSON.stringify({ business: 'comedor', conversationId: 'x', text: 'hola' }),
     });
     assert.equal(response.status, 415);
     const nullBody = await fetch(`${baseUrl}/api/simulator/message`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...panel, 'Content-Type': 'application/json' },
       body: 'null',
     });
     assert.equal(nullBody.status, 400);
@@ -171,7 +179,7 @@ describe('webhook de WhatsApp Cloud API', () => {
 
     const reply = await fetch(`${baseUrl}/api/agent/reply`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...panel, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         business: 'comedor',
         conversationId: '50499990000',
@@ -184,7 +192,16 @@ describe('webhook de WhatsApp Cloud API', () => {
 });
 
 describe('configuración de WhatsApp', () => {
-  it('con envío real activo no arranca sin clave secreta de la app ni contraseña del panel', async () => {
+  it('con WhatsApp conectado no arranca sin clave secreta de la app ni contraseña del panel', async () => {
+    await assert.rejects(
+      startServer({
+        port: 0,
+        whatsapp: whatsappConfigFromEnv({ WHATSAPP_VERIFY_TOKEN: 'v', WHATSAPP_APP_SECRET: 's' }),
+        panelToken: null,
+        log: quietLog,
+      }),
+      /PANEL_TOKEN/,
+    );
     const env = { WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: '1' };
     await assert.rejects(
       startServer({
@@ -209,27 +226,27 @@ describe('configuración de WhatsApp', () => {
   it('con PANEL_TOKEN el panel pide contraseña pero el webhook sigue abierto para Meta', async () => {
     const { server, port } = await startServer({
       port: 0,
-      whatsapp: whatsappConfigFromEnv({ WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN }),
-      panelToken: 'clave-del-panel',
+      whatsapp: whatsappConfigFromEnv({
+        WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN,
+        WHATSAPP_APP_SECRET: APP_SECRET,
+      }),
+      panelToken: PANEL_TOKEN,
       sender: recordingSender(),
       log: quietLog,
     });
     const base = `http://localhost:${port}`;
-    const basic = (password) => ({
-      Authorization: `Basic ${Buffer.from(`luis:${password}`).toString('base64')}`,
-    });
     try {
       assert.equal((await fetch(`${base}/api/state?business=comedor`)).status, 401);
-      assert.equal((await fetch(`${base}/`, { headers: basic('otra') })).status, 401);
+      assert.equal((await fetch(`${base}/`, { headers: basicAuth('otra') })).status, 401);
       assert.equal(
-        (await fetch(`${base}/api/state?business=comedor`, { headers: basic('clave-del-panel') }))
-          .status,
+        (await fetch(`${base}/api/state?business=comedor`, { headers: panel })).status,
         200,
       );
       const verify = await fetch(
         `${base}/webhook?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=42`,
       );
       assert.equal(await verify.text(), '42');
+      assert.equal((await fetch(`${base}/health`)).status, 200);
     } finally {
       server.close();
     }

@@ -11,6 +11,13 @@ import {
 // In Honduras "cancelar" also means "to pay", so only a bare "cancelar (el pedido)" cancels.
 const CANCEL_VERBS = new Set(['cancelar', 'cancela', 'cancelo', 'anular', 'anula']);
 const CANCEL_EXTRA = new Set([
+  'quiero',
+  'quisiera',
+  'necesito',
+  'deseo',
+  'voy',
+  'a',
+  'ya',
   'no',
   'el',
   'la',
@@ -25,8 +32,23 @@ const CANCEL_EXTRA = new Set([
   'favor',
   'porfa',
 ]);
-// A message that is only one of these words asks for a person, even without a configured phrase.
-const HANDOFF_ALONE = new Set(['persona', 'una persona', 'humano', 'asesor', 'agente']);
+// "persona", "persona por favor" or "pásame con alguien" ask for a person, even without a configured phrase.
+const HANDOFF_ALONE = new Set(['persona', 'humano', 'asesor', 'agente', 'alguien']);
+const HANDOFF_POLITE = new Set([
+  'una',
+  'un',
+  'con',
+  'por',
+  'favor',
+  'porfa',
+  'pasame',
+  'paseme',
+  'comunicame',
+  'quiero',
+  'necesito',
+  'me',
+  'hablar',
+]);
 const MAX_QUANTITY = 50;
 
 const WORDS = {
@@ -99,6 +121,11 @@ const WORDS = {
 };
 
 const MAX_MISSES_BEFORE_HANDOFF = 2;
+
+function asksForPersonAlone(text) {
+  const core = text.split(' ').filter((token) => !HANDOFF_POLITE.has(token));
+  return core.length === 1 && HANDOFF_ALONE.has(core[0]);
+}
 
 function isCancelCommand(text) {
   const tokens = text.split(' ');
@@ -293,7 +320,12 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         }
         if (mentions.length > 0 || byNumber) {
           const picked = mentions.length > 0 ? mentions : [{ item: byNumber, quantity: 1 }];
-          if (tooMany(picked)) return [tooManyText(biz)];
+          const inCart = (item) => flow.cart.find((line) => line.itemId === item.id)?.quantity ?? 0;
+          const combined = picked.map(({ item, quantity }) => ({
+            item,
+            quantity: quantity + inCart(item),
+          }));
+          if (tooMany(combined)) return [tooManyText(biz)];
           addToCart(flow, picked);
           if (hasAnyKeyword(text, WORDS.done)) {
             return [cartText(biz, flow.cart), ...askFulfillment(biz, flow)];
@@ -532,7 +564,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
   }
 
   function route(biz, conversation, text) {
-    if (HANDOFF_ALONE.has(text) || hasAnyKeyword(text, biz.handoffKeywords)) {
+    if (asksForPersonAlone(text) || hasAnyKeyword(text, biz.handoffKeywords)) {
       return handOff(
         biz,
         conversation,
@@ -541,9 +573,17 @@ export function createBot({ businesses, store, now = () => new Date() }) {
       );
     }
     if (isCancelCommand(text)) {
-      const hadFlow = Boolean(conversation.flow);
-      conversation.flow = null;
-      return [hadFlow ? `Listo, lo cancelé. ${mainMenu(biz)}` : mainMenu(biz)];
+      if (conversation.flow) {
+        conversation.flow = null;
+        return [`Listo, lo cancelé. ${mainMenu(biz)}`];
+      }
+      // Nothing in progress: they mean something already confirmed, which a person handles.
+      return handOff(
+        biz,
+        conversation,
+        `El cliente quiere cancelar ${isOrders(biz) ? 'un pedido' : 'una cita'} ya confirmado`,
+        conversation.lastRawText,
+      );
     }
     if (text === '0' || hasAnyKeyword(text, WORDS.restart)) {
       conversation.flow = null;
@@ -573,11 +613,8 @@ export function createBot({ businesses, store, now = () => new Date() }) {
     if (mentions.length > 0) {
       const intentWords = isOrders(biz) ? WORDS.order : [...WORDS.appointment, ...WORDS.order];
       const wantsIt = mentions.some((m) => m.explicitQuantity) || hasAnyKeyword(text, intentWords);
-      if (
-        !wantsIt ||
-        isQuestion(conversation, mentions) ||
-        hasAnyKeyword(text, WORDS.priceQuestion)
-      ) {
+      // "¿tienen cita para corte?" has an intent word, so it books; "¿tienen horchata?" only asks.
+      if (!wantsIt || hasAnyKeyword(text, WORDS.priceQuestion)) {
         return [itemInfo(biz, mentions, text)];
       }
       return startPrimaryFlow(biz, conversation, mentions);
