@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { createBot } from '../src/bot.mjs';
 import { loadBusinesses } from '../src/config.mjs';
 import { localParts } from '../src/hours.mjs';
+import { createStore } from '../src/store.mjs';
 import { findCatalogMentions, normalize } from '../src/text.mjs';
 import { TUESDAY_10AM, chat, setup } from './helpers.mjs';
+
+const HOUR_MS = 60 * 60 * 1000;
 
 describe('pedido completo en el comedor', () => {
   it('toma un pedido a domicilio de principio a fin y lo deja en el panel', () => {
@@ -278,5 +282,97 @@ describe('lectura de mensajes', () => {
     assert.deepEqual(read('una docena de baleadas sencillas'), [['baleada-sencilla', 12]]);
     assert.deepEqual(read('media docena de sencillas'), [['baleada-sencilla', 6]]);
     assert.deepEqual(read('2 docenas de pastelitos'), [['pastelitos', 24]]);
+    assert.deepEqual(read('1/2 docena de pastelitos'), [['pastelitos', 6]]);
+    assert.deepEqual(read('doce baleadas sencillas'), [['baleada-sencilla', 12]]);
+    assert.deepEqual(read('horchata x 3'), [['horchata', 3]]);
+    assert.deepEqual(read('horchata x3'), [['horchata', 3]]);
+  });
+});
+
+describe('respuestas negativas y casos de borde', () => {
+  function orderUpToConfirm(send) {
+    send('2 horchatas');
+    send('listo');
+    send('2');
+    return send('Ana');
+  }
+
+  it('"no confirmo" o "así no va" no confirman el pedido', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    orderUpToConfirm(send);
+    assert.match(send('no confirmo'), /Responde \*confirmar\*/);
+    assert.match(send('así no va'), /Responde \*confirmar\*/);
+    assert.equal(store.snapshot('comedor').orders.length, 0);
+    assert.match(send('confirmar'), /Pedido \*P-0001\* confirmado/);
+  });
+
+  it('"ya no quiero nada" no pasa a pagar', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'comedor');
+    send('2 horchatas');
+    const answer = send('ya no quiero nada');
+    assert.doesNotMatch(answer, /¿Cómo lo quieres\?/);
+    assert.match(answer, /\*cancelar\*/);
+  });
+
+  it('no acepta cantidad cero', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    assert.match(send('0 horchatas'), /tiene que ser 1 o más/);
+    assert.match(send('0 horchatas'), /tiene que ser 1 o más/);
+    assert.match(send('listo'), /Todavía no has elegido nada/);
+    assert.equal(store.snapshot('comedor').orders.length, 0);
+  });
+
+  it('"sale pues, 2 baleadas" es un pedido, no una pregunta de precio', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'comedor');
+    assert.match(send('Sale pues, 2 baleadas sencillas'), /2 × Baleada sencilla — L 50/);
+  });
+
+  it('"pasado mañana" no agenda para mañana', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'barberia');
+    send('cita para corte');
+    assert.match(send('pasado mañana'), /Horarios libres para \*Jueves 19\/11\*/);
+  });
+
+  it('"corte de cabello y barba" agenda el combo', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'barberia');
+    assert.match(send('quiero cita para corte de cabello y barba'), /\*Corte \+ barba\*/);
+  });
+
+  it('no confirma una cita cuya hora ya pasó mientras el cliente escribía', () => {
+    let clock = TUESDAY_10AM;
+    const store = createStore();
+    const bot = createBot({ businesses: loadBusinesses(), store, now: () => clock });
+    const send = chat(bot, 'barberia');
+    send('cita para corte');
+    send('hoy');
+    send('1');
+    assert.match(send('Luis'), /Hora: 11:00 a\. m\./);
+    clock = new Date(TUESDAY_10AM.getTime() + 4.5 * HOUR_MS);
+    const answer = send('confirmar');
+    assert.match(answer, /ya no está disponible/);
+    assert.doesNotMatch(answer, /11:00 a\. m\./);
+    assert.equal(store.snapshot('barberia').appointments.length, 0);
+  });
+
+  it('si la charla cruza la medianoche, "Mañana" se vuelve "Hoy" al confirmar', () => {
+    let clock = new Date('2026-11-17T23:00:00Z'); // martes 5:00 p. m.
+    const store = createStore();
+    const bot = createBot({ businesses: loadBusinesses(), store, now: () => clock });
+    const send = chat(bot, 'barberia');
+    send('cita para corte');
+    send('mañana');
+    send('5'); // 1:00 p. m.
+    send('Luis');
+    clock = new Date('2026-11-18T15:00:00Z'); // miércoles 9:00 a. m.
+    assert.match(
+      send('confirmar'),
+      /Cita \*C-0001\* confirmada! Corte de cabello, Hoy, miércoles 18\/11 a las 1:00 p\. m\./,
+    );
   });
 });

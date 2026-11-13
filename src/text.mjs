@@ -11,6 +11,12 @@ const NUMBER_WORDS = {
   ocho: 8,
   nueve: 9,
   diez: 10,
+  once: 11,
+  doce: 12,
+  trece: 13,
+  catorce: 14,
+  quince: 15,
+  veinte: 20,
   docena: 12,
 };
 
@@ -27,16 +33,22 @@ const STEMMED_NUMBER_WORDS = new Map(
  * so "¿Tienen DELIVERY?" and "Baleadas sencillas" compare cleanly against config keywords.
  */
 export function normalize(text) {
-  return String(text ?? '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9+#]+/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(stemToken)
-    .join(' ');
+  return (
+    String(text ?? '')
+      .toLowerCase()
+      // "1/2 docena" would otherwise become "1 2 docena", read as two dozen.
+      .replace(/(^|[^\d])1\s*\/\s*2(?!\d)/g, '$1 media ')
+      // "horchata x3" -> "horchata x 3".
+      .replace(/(^|\s)x(\d)/g, '$1x $2')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/[^a-z0-9+#]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(stemToken)
+      .join(' ')
+  );
 }
 
 export function hasKeyword(normalizedText, keyword) {
@@ -78,6 +90,12 @@ function quantityBefore(tokens, start) {
   return null;
 }
 
+/** Reads "x 3" written right after a product: "horchata x 3". */
+function quantityAfter(tokens, end) {
+  if (tokens[end] !== 'x') return null;
+  return parseQuantityToken(tokens[end + 1]);
+}
+
 /**
  * Finds catalog items mentioned in a message, with the quantity written before each one:
  * "2 baleadas sencillas y una horchata" -> [{item: sencilla, quantity: 2}, {item: horchata, quantity: 1}].
@@ -107,7 +125,8 @@ export function findCatalogMentions(normalizedText, catalog) {
       if (!matches) continue;
 
       span.forEach((index) => (used[index] = true));
-      const written = quantityBefore(tokens, start);
+      const written =
+        quantityBefore(tokens, start) ?? quantityAfter(tokens, start + aliasTokens.length);
       found.push({
         item,
         quantity: written ?? 1,

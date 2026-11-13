@@ -1,4 +1,4 @@
-import { describeHours, formatMinutes, isOpenAt, upcomingSlotDays } from './hours.mjs';
+import { describeHours, formatMinutes, isOpenAt, localParts, upcomingSlotDays } from './hours.mjs';
 import {
   findCatalogMentions,
   formatMoney,
@@ -66,7 +66,8 @@ const WORDS = {
   yes: ['si', 'confirmar', 'confirmo', 'dale', 'ok', 'correcto', 'listo', 'va', 'de acuerdo'],
   delivery: ['domicilio', 'delivery', 'envio', 'enviar', 'casa', 'entrega'],
   pickup: ['recoger', 'paso', 'pasar', 'llevar', 'local', 'retirar'],
-  priceQuestion: ['cuanto', 'precio', 'cuesta', 'vale', 'sale'],
+  // Not "vale" or "sale": in Honduras "sale pues, 2 baleadas" means "OK", not a price question.
+  priceQuestion: ['cuanto', 'precio', 'cuesta'],
   hours: [
     'horario',
     'hora',
@@ -118,7 +119,24 @@ const WORDS = {
   thanks: ['gracia', 'muy amable', 'excelente'],
   today: ['hoy'],
   tomorrow: ['manana'],
+  dayAfterTomorrow: ['pasado manana'],
+  // "ya no quiero nada" contains "ya", which otherwise means "done".
+  refuse: ['ya no', 'no quiero', 'mejor no'],
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** "no confirmo" or "así no va" contain yes-words but mean no. */
+const ZERO_QUANTITY_TEXT =
+  'La cantidad tiene que ser 1 o más. Escribe, por ejemplo, *2 horchatas*.';
+
+function hasZeroQuantity(mentions) {
+  return mentions.some(({ quantity }) => quantity < 1);
+}
+
+function confirms(text) {
+  return hasAnyKeyword(text, WORDS.yes) && !hasKeyword(text, 'no');
+}
 
 const MAX_MISSES_BEFORE_HANDOFF = 2;
 
@@ -267,6 +285,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
   function startOrder(biz, conversation, mentions) {
     if (tooMany(mentions)) return [tooManyText(biz)];
     conversation.flow = { type: 'order', step: 'items', cart: [] };
+    if (hasZeroQuantity(mentions)) return [ZERO_QUANTITY_TEXT];
     if (mentions.length === 0) {
       return [`¡Con gusto! 🙌 ¿Qué te gustaría pedir?\n\n${catalogText(biz)}`];
     }
@@ -320,6 +339,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         }
         if (mentions.length > 0 || byNumber) {
           const picked = mentions.length > 0 ? mentions : [{ item: byNumber, quantity: 1 }];
+          if (hasZeroQuantity(picked)) return [ZERO_QUANTITY_TEXT];
           const inCart = (item) => flow.cart.find((line) => line.itemId === item.id)?.quantity ?? 0;
           const combined = picked.map(({ item, quantity }) => ({
             item,
@@ -327,11 +347,16 @@ export function createBot({ businesses, store, now = () => new Date() }) {
           }));
           if (tooMany(combined)) return [tooManyText(biz)];
           addToCart(flow, picked);
-          if (hasAnyKeyword(text, WORDS.done)) {
+          if (hasAnyKeyword(text, WORDS.done) && !hasAnyKeyword(text, WORDS.refuse)) {
             return [cartText(biz, flow.cart), ...askFulfillment(biz, flow)];
           }
           return [
             `${cartText(biz, flow.cart)}\n\n¿Algo más? Escribe otro producto o *listo* para continuar.`,
+          ];
+        }
+        if (hasAnyKeyword(text, WORDS.refuse)) {
+          return [
+            'Entendido. Si quieres anular el pedido escribe *cancelar*; si quieres seguir, escribe otro producto o *listo*.',
           ];
         }
         if (hasAnyKeyword(text, WORDS.done)) {
@@ -377,7 +402,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         return [orderSummary(biz, flow)];
       }
       case 'confirm': {
-        if (!hasAnyKeyword(text, WORDS.yes)) {
+        if (!confirms(text)) {
           const ask =
             'Responde *confirmar* para enviar el pedido o *cancelar* para empezar de nuevo.';
           const faq = faqAnswer(biz, text);
@@ -481,9 +506,14 @@ export function createBot({ businesses, store, now = () => new Date() }) {
       }
       case 'day': {
         let day = choice ? flow.days[choice - 1] : null;
+        const dayAfterTomorrow = hasAnyKeyword(text, WORDS.dayAfterTomorrow);
+        if (!day && dayAfterTomorrow) {
+          const target = localParts(new Date(now().getTime() + 2 * DAY_MS), biz.timezone).dateKey;
+          day = flow.days.find((d) => d.dateKey === target);
+        }
         if (!day && hasAnyKeyword(text, WORDS.today))
           day = flow.days.find((d) => d.label.startsWith('Hoy'));
-        if (!day && hasAnyKeyword(text, WORDS.tomorrow))
+        if (!day && !dayAfterTomorrow && hasAnyKeyword(text, WORDS.tomorrow))
           day = flow.days.find((d) => d.label.startsWith('Mañana'));
         if (!day) day = flow.days.find((d) => hasKeyword(text, d.weekday));
         if (!day)
@@ -520,14 +550,20 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         ];
       }
       case 'confirm': {
-        if (!hasAnyKeyword(text, WORDS.yes)) {
+        if (!confirms(text)) {
           const ask = 'Responde *confirmar* para apartar la cita o *cancelar*.';
           const faq = faqAnswer(biz, text);
           return faq ? [faq, ask] : [ask];
         }
-        if (store.isSlotTaken(biz.id, flow.day.dateKey, flow.minute)) {
-          flow.day.slots = flow.day.slots.filter((minute) => minute !== flow.minute);
-          return ['Uy, alguien acaba de tomar ese horario 😅. Elige otro:', ...askSlot(flow)];
+        // Check again now: someone else may have taken the slot, or its time may have passed.
+        // This also refreshes "Hoy"/"Mañana" when the chat crosses midnight.
+        const freshDay = availableDays(biz).find((day) => day.dateKey === flow.day.dateKey);
+        if (!freshDay) {
+          return ['Uy, ese día ya no tiene espacios libres 😅.', ...askDay(biz, flow)];
+        }
+        flow.day = freshDay;
+        if (!freshDay.slots.includes(flow.minute)) {
+          return ['Uy, ese horario ya no está disponible 😅. Elige otro:', ...askSlot(flow)];
         }
         const service = biz.catalog.find((item) => item.id === flow.serviceId);
         const appointment = store.addAppointment({
