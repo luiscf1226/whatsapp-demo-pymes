@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize as normalizePath } from 'node:path';
@@ -45,12 +46,31 @@ async function readBody(request) {
 }
 
 async function readJson(request) {
+  // Requiring application/json also stops other web pages from posting here with a plain form.
+  if (!String(request.headers['content-type'] ?? '').startsWith('application/json')) {
+    throw new HttpError(415, 'Se espera Content-Type: application/json');
+  }
+  let data;
   try {
-    return JSON.parse((await readBody(request)).toString('utf8') || '{}');
+    data = JSON.parse((await readBody(request)).toString('utf8') || '{}');
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, 'JSON inválido');
   }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new HttpError(400, 'Se espera un objeto JSON');
+  }
+  return data;
+}
+
+/** HTTP Basic auth with any user name and PANEL_TOKEN as the password. */
+function hasPanelAccess(request, panelToken) {
+  const match = /^Basic (.+)$/.exec(request.headers.authorization ?? '');
+  if (!match) return false;
+  const decoded = Buffer.from(match[1], 'base64').toString('utf8');
+  const password = Buffer.from(decoded.slice(decoded.indexOf(':') + 1));
+  const expected = Buffer.from(panelToken);
+  return password.length === expected.length && timingSafeEqual(password, expected);
 }
 
 function send(response, status, body, type = 'text/plain; charset=utf-8') {
@@ -74,9 +94,20 @@ export function createApp({
   store = createStore(),
   now = () => new Date(),
   whatsapp = whatsappConfigFromEnv(),
+  panelToken = process.env.PANEL_TOKEN || null,
   sender,
   log = console,
 } = {}) {
+  if (whatsapp.canSend && !whatsapp.appSecret) {
+    throw new Error(
+      'Con WHATSAPP_ACCESS_TOKEN configurado también hace falta WHATSAPP_APP_SECRET.',
+    );
+  }
+  if (whatsapp.canSend && !panelToken) {
+    throw new Error(
+      'Con WHATSAPP_ACCESS_TOKEN configurado también hace falta PANEL_TOKEN, para que nadie más abra el panel.',
+    );
+  }
   const bot = createBot({ businesses, store, now });
   const whatsappBusinessId = whatsapp.businessId ?? businesses.keys().next().value;
   if (!businesses.has(whatsappBusinessId)) {
@@ -114,6 +145,15 @@ export function createApp({
 
     if (request.method === 'GET' && pathname === '/health') {
       return sendJson(response, 200, { ok: true, whatsappSender: whatsappSender.mode });
+    }
+
+    const isPublic = pathname === '/webhook' || pathname === '/health';
+    if (panelToken && !isPublic && !hasPanelAccess(request, panelToken)) {
+      response.writeHead(401, {
+        'WWW-Authenticate': 'Basic realm="Evo AI demo", charset="UTF-8"',
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
+      return response.end('Escribe PANEL_TOKEN como contraseña (el usuario puede ser cualquiera).');
     }
 
     if (pathname === '/webhook') {
@@ -258,7 +298,7 @@ export function createApp({
   return { handler, bot, store, sender: whatsappSender, whatsappBusinessId };
 }
 
-export function startServer({ port = Number(process.env.PORT) || 3100, ...options } = {}) {
+export async function startServer({ port = Number(process.env.PORT) || 3100, ...options } = {}) {
   const app = createApp(options);
   const server = createServer(app.handler);
   return new Promise((resolve) => {
@@ -267,11 +307,18 @@ export function startServer({ port = Number(process.env.PORT) || 3100, ...option
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { port, app } = await startServer();
+  let started;
+  try {
+    started = await startServer();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  const { port, app } = started;
+  const sending =
+    app.sender.mode === 'cloud-api' ? 'real activo' : 'en modo prueba, no se manda nada a WhatsApp';
   console.log(`Evo AI · demo de WhatsApp lista en http://localhost:${port}`);
   console.log(`  Simulador: http://localhost:${port}/`);
   console.log(`  Oferta para pymes: http://localhost:${port}/oferta`);
-  console.log(
-    `  Webhook: /webhook (envío ${app.sender.mode === 'cloud-api' ? 'real activo' : 'en modo prueba, no se manda nada a WhatsApp'})`,
-  );
+  console.log(`  Webhook: /webhook (envío ${sending})`);
 }

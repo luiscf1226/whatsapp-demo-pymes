@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { normalize, findCatalogMentions } from '../src/text.mjs';
 import { loadBusinesses } from '../src/config.mjs';
+import { localParts } from '../src/hours.mjs';
+import { findCatalogMentions, normalize } from '../src/text.mjs';
 import { TUESDAY_10AM, chat, setup } from './helpers.mjs';
 
 describe('pedido completo en el comedor', () => {
@@ -105,6 +106,56 @@ describe('derivación a una persona', () => {
   });
 });
 
+describe('frases que no deben descarrilar la demo', () => {
+  it('"para 3 personas" o "sin problema" no pasan el chat a una persona', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    assert.match(send('quiero pollo con tajadas para 3 personas'), /1 × Pollo con tajadas/);
+    send('listo');
+    send('2');
+    send('Luis');
+    assert.match(send('sin problema, confirmo'), /Pedido \*P-0001\* confirmado/);
+    assert.equal(store.snapshot('comedor').handoffs.length, 0);
+  });
+
+  it('"cancelar con transferencia" es pagar, no cancelar el pedido', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    send('2 horchatas');
+    send('listo');
+    send('2');
+    send('Luis');
+    const answer = send('¿Puedo cancelar con transferencia?');
+    assert.match(answer, /Aceptamos efectivo y transferencia/);
+    assert.match(answer, /Responde \*confirmar\*/);
+    assert.match(send('confirmar'), /P-0001/);
+    assert.equal(store.snapshot('comedor').orders.length, 1);
+  });
+
+  it('preguntar por un producto no lo agrega al pedido', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'comedor');
+    send('Hola');
+    const answer = send('¿Tienen horchata?');
+    assert.match(answer, /Sí, lo tenemos[\s\S]*\*Horchata\* — L 25/);
+    assert.doesNotMatch(answer, /Tu pedido/);
+  });
+
+  it('no acepta cantidades absurdas', () => {
+    const { bot, store } = setup();
+    const send = chat(bot, 'comedor');
+    assert.match(send('1500 horchatas'), /Para más de 50 unidades/);
+    assert.equal(store.snapshot('comedor').conversations[0].mode, 'bot');
+  });
+
+  it('"persona" solo también pide hablar con alguien', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'comedor');
+    send('Hola');
+    assert.match(send('persona'), /Te paso con Doña Marta/);
+  });
+});
+
 describe('citas en la barbería', () => {
   it('agenda una cita en un horario libre y no deja apartar el mismo dos veces', () => {
     const { bot, store } = setup();
@@ -117,7 +168,7 @@ describe('citas en la barbería', () => {
       days,
       /\*Corte de cabello\*[\s\S]*1️⃣ Hoy, martes 17\/11[\s\S]*2️⃣ Mañana, miércoles 18\/11/,
     );
-    assert.match(send('2'), /1️⃣ 9:00 a\. m\./);
+    assert.match(send('2'), /1\. 9:00 a\. m\./);
     assert.match(send('1'), /¿A nombre de quién/);
     assert.match(send('Luis'), /Día: Mañana, miércoles 18\/11[\s\S]*Hora: 9:00 a\. m\./);
     assert.match(send('confirmar'), /Cita \*C-0001\* confirmada/);
@@ -129,7 +180,21 @@ describe('citas en la barbería', () => {
     const other = chat(bot, 'barberia', 'cliente-2');
     other('cita');
     other('1');
-    assert.doesNotMatch(other('2'), /1️⃣ 9:00 a\. m\./, 'el horario apartado ya no se ofrece');
+    assert.doesNotMatch(other('2'), /1\. 9:00 a\. m\./, 'el horario apartado ya no se ofrece');
+  });
+
+  it('entiende el nombre del día y ofrece todos los horarios del sábado', () => {
+    const { bot } = setup();
+    const send = chat(bot, 'barberia');
+    send('quiero cita para combo');
+    const slots = send('el jueves');
+    assert.match(slots, /Horarios libres para \*Jueves 19\/11\*/);
+    const { bot: other } = setup({ now: new Date('2026-11-20T23:00:00Z') });
+    const sendFriday = chat(other, 'barberia');
+    sendFriday('cita para corte');
+    const saturday = sendFriday('mañana');
+    assert.match(saturday, /11\. 6:00 p\. m\./);
+    assert.match(sendFriday('11'), /¿A nombre de quién/);
   });
 
   it('hoy solo ofrece horarios que todavía no pasaron', () => {
@@ -138,7 +203,7 @@ describe('citas en la barbería', () => {
     send('cita para barba');
     const slots = send('hoy');
     assert.doesNotMatch(slots, /10:00 a\. m\./);
-    assert.match(slots, /1️⃣ 11:00 a\. m\./);
+    assert.match(slots, /1\. 11:00 a\. m\./);
   });
 });
 
@@ -158,14 +223,21 @@ describe('lectura de mensajes', () => {
     );
   });
 
-  it('el reloj de prueba cae en martes por la mañana en Honduras', () => {
-    assert.equal(
-      TUESDAY_10AM.toLocaleString('en-US', {
-        timeZone: 'America/Tegucigalpa',
-        weekday: 'long',
-        hour: 'numeric',
-      }),
-      'Tuesday 10 AM',
-    );
+  it('el reloj de prueba cae en martes a las 10 a. m. en Honduras', () => {
+    const local = localParts(TUESDAY_10AM, 'America/Tegucigalpa');
+    assert.equal(local.weekday, 'martes');
+    assert.equal(local.minuteOfDay, 10 * 60);
+  });
+
+  it('lee cantidades con palabras de por medio', () => {
+    const { catalog } = loadBusinesses().get('comedor');
+    const read = (text) =>
+      findCatalogMentions(normalize(text), catalog).map(({ item, quantity }) => [
+        item.id,
+        quantity,
+      ]);
+    assert.deepEqual(read('2 órdenes de pastelitos'), [['pastelitos', 2]]);
+    assert.deepEqual(read('una docena de baleadas sencillas'), [['baleada-sencilla', 12]]);
+    assert.deepEqual(read('media docena de sencillas'), [['baleada-sencilla', 6]]);
   });
 });

@@ -75,7 +75,7 @@
       "answer": "Sí, hacemos entregas a domicilio en Barrio El Centro y colonias vecinas. El envío cuesta L 40 y tarda unos 40 minutos."
     },
     {
-      "keywords": ["pago", "pagar", "tarjeta", "transferencia", "efectivo"],
+      "keywords": ["pago", "pagar", "tarjeta", "transferencia", "efectivo", "cancelar con"],
       "answer": "Aceptamos efectivo y transferencia. Por ahora no aceptamos tarjeta."
     },
     {
@@ -88,14 +88,18 @@
     }
   ],
   "handoffKeywords": [
-    "persona",
-    "humano",
+    "hablar con una persona",
+    "hablar con alguien",
+    "hablar con un humano",
+    "con una persona",
+    "persona real",
     "asesor",
     "encargado",
     "encargada",
-    "hablar con alguien",
+    "dueño",
     "queja",
     "reclamo",
-    "problema"
+    "tengo un problema",
+    "hubo un problema"
   ]
 }

@@ -91,6 +91,7 @@ export function upcomingSlotDays(business, now, slotMinutes, daysAhead) {
     const prefix = offset === 0 ? 'Hoy, ' : offset === 1 ? 'Mañana, ' : '';
     days.push({
       dateKey: local.dateKey,
+      weekday: local.weekday,
       label: `${prefix}${offset < 2 ? dayName.toLowerCase() : dayName} ${local.dayMonth}`,
       slots,
     });

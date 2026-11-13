@@ -122,6 +122,45 @@ describe('webhook de WhatsApp Cloud API', () => {
     assert.match(sender.sent[0].body, /solo puedo leer mensajes de texto/);
   });
 
+  it('no contesta a reacciones con emoji', async () => {
+    const payload = JSON.parse(textMessage);
+    const message = payload.entry[0].changes[0].value.messages[0];
+    message.id = 'wamid.reaccion-de-prueba';
+    message.type = 'reaction';
+    delete message.text;
+    message.reaction = { message_id: 'wamid.otro', emoji: '👍' };
+    assert.equal((await post(Buffer.from(JSON.stringify(payload)))).status, 200);
+    assert.equal(sender.sent.length, 0);
+  });
+
+  it('un payload con forma rara no tumba el servidor', async () => {
+    for (const odd of [
+      { object: 'whatsapp_business_account', entry: 'x' },
+      {
+        object: 'whatsapp_business_account',
+        entry: [{ changes: [{ field: 'messages', value: { messages: [null] } }] }],
+      },
+    ]) {
+      assert.equal((await post(Buffer.from(JSON.stringify(odd)))).status, 200);
+    }
+    assert.equal(sender.sent.length, 0);
+  });
+
+  it('la API del simulador solo acepta JSON', async () => {
+    const response = await fetch(`${baseUrl}/api/simulator/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ business: 'comedor', conversationId: 'x', text: 'hola' }),
+    });
+    assert.equal(response.status, 415);
+    const nullBody = await fetch(`${baseUrl}/api/simulator/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null',
+    });
+    assert.equal(nullBody.status, 400);
+  });
+
   it('la respuesta de una persona desde el panel sale por WhatsApp', async () => {
     const payload = JSON.parse(textMessage);
     const message = payload.entry[0].changes[0].value.messages[0];
@@ -145,22 +184,52 @@ describe('webhook de WhatsApp Cloud API', () => {
 });
 
 describe('configuración de WhatsApp', () => {
-  it('con envío real activo no acepta webhooks si falta la clave secreta de la app', async () => {
+  it('con envío real activo no arranca sin clave secreta de la app ni contraseña del panel', async () => {
+    const env = { WHATSAPP_ACCESS_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: '1' };
+    await assert.rejects(
+      startServer({
+        port: 0,
+        whatsapp: whatsappConfigFromEnv(env),
+        panelToken: 'p',
+        log: quietLog,
+      }),
+      /WHATSAPP_APP_SECRET/,
+    );
+    await assert.rejects(
+      startServer({
+        port: 0,
+        whatsapp: whatsappConfigFromEnv({ ...env, WHATSAPP_APP_SECRET: 's' }),
+        panelToken: null,
+        log: quietLog,
+      }),
+      /PANEL_TOKEN/,
+    );
+  });
+
+  it('con PANEL_TOKEN el panel pide contraseña pero el webhook sigue abierto para Meta', async () => {
     const { server, port } = await startServer({
       port: 0,
-      whatsapp: whatsappConfigFromEnv({
-        WHATSAPP_ACCESS_TOKEN: 'x',
-        WHATSAPP_PHONE_NUMBER_ID: '1',
-      }),
+      whatsapp: whatsappConfigFromEnv({ WHATSAPP_VERIFY_TOKEN: VERIFY_TOKEN }),
+      panelToken: 'clave-del-panel',
       sender: recordingSender(),
       log: quietLog,
     });
+    const base = `http://localhost:${port}`;
+    const basic = (password) => ({
+      Authorization: `Basic ${Buffer.from(`luis:${password}`).toString('base64')}`,
+    });
     try {
-      const response = await fetch(`http://localhost:${port}/webhook`, {
-        method: 'POST',
-        body: textMessage,
-      });
-      assert.equal(response.status, 500);
+      assert.equal((await fetch(`${base}/api/state?business=comedor`)).status, 401);
+      assert.equal((await fetch(`${base}/`, { headers: basic('otra') })).status, 401);
+      assert.equal(
+        (await fetch(`${base}/api/state?business=comedor`, { headers: basic('clave-del-panel') }))
+          .status,
+        200,
+      );
+      const verify = await fetch(
+        `${base}/webhook?hub.mode=subscribe&hub.verify_token=${VERIFY_TOKEN}&hub.challenge=42`,
+      );
+      assert.equal(await verify.text(), '42');
     } finally {
       server.close();
     }

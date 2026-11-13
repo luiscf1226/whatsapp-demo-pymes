@@ -42,6 +42,10 @@ export function isValidSignature(rawBody, signatureHeader, appSecret) {
   return expected.length === received.length && timingSafeEqual(expected, received);
 }
 
+// Reactions and system notices are not something the customer expects an answer to.
+const SILENT_TYPES = new Set(['reaction', 'system']);
+const asArray = (value) => (Array.isArray(value) ? value : []);
+
 function messageText(message) {
   switch (message.type) {
     case 'text':
@@ -64,22 +68,25 @@ function messageText(message) {
 export function extractIncomingMessages(payload) {
   if (payload?.object !== 'whatsapp_business_account') return [];
   const incoming = [];
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
-      if (change.field !== 'messages') continue;
+  for (const entry of asArray(payload.entry)) {
+    for (const change of asArray(entry?.changes)) {
+      if (change?.field !== 'messages') continue;
       const value = change.value ?? {};
       const names = new Map(
-        (value.contacts ?? []).map((contact) => [contact.wa_id, contact.profile?.name]),
+        asArray(value.contacts).map((contact) => [contact?.wa_id, contact?.profile?.name]),
       );
-      for (const message of value.messages ?? []) {
+      for (const message of asArray(value.messages)) {
+        if (typeof message?.id !== 'string' || typeof message.from !== 'string') continue;
+        if (SILENT_TYPES.has(message.type)) continue;
         const text = messageText(message);
+        const profileName = names.get(message.from);
         incoming.push({
           id: message.id,
           from: message.from,
-          profileName: names.get(message.from) ?? null,
+          profileName: typeof profileName === 'string' ? profileName : null,
           phoneNumberId: value.metadata?.phone_number_id ?? null,
-          text: text ?? '',
-          unsupported: text === null,
+          text: typeof text === 'string' ? text : '',
+          unsupported: typeof text !== 'string',
         });
       }
     }
@@ -166,19 +173,25 @@ export async function handleWebhookPost({
   let handled = 0;
   for (const message of extractIncomingMessages(payload)) {
     if (seenMessageIds.has(message.id)) continue;
+
+    let replies;
+    try {
+      ({ replies } = bot.handleIncoming({
+        businessId,
+        conversationId: message.from,
+        text: message.text,
+        unsupported: message.unsupported,
+        channel: 'whatsapp',
+        profileName: message.profileName,
+      }));
+    } catch (error) {
+      log.error(`No se pudo procesar el mensaje ${message.id}: ${error.message}`);
+      continue;
+    }
     seenMessageIds.add(message.id);
     if (seenMessageIds.size > MAX_REMEMBERED_MESSAGE_IDS) {
       seenMessageIds.delete(seenMessageIds.values().next().value);
     }
-
-    const { replies } = bot.handleIncoming({
-      businessId,
-      conversationId: message.from,
-      text: message.text,
-      unsupported: message.unsupported,
-      channel: 'whatsapp',
-      profileName: message.profileName,
-    });
     handled += 1;
     for (const body of replies) {
       try {

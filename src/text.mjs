@@ -57,13 +57,29 @@ export function parseChoice(normalizedText) {
 
 export function parseQuantityToken(token) {
   if (token === undefined) return null;
-  if (/^\d{1,3}$/.test(token)) return Number(token);
+  if (/^\d+$/.test(token)) return Number(token);
   return STEMMED_NUMBER_WORDS.get(token) ?? null;
 }
 
+// Words people put between the quantity and the product: "2 órdenes de pastelitos".
+const FILLER_TOKENS = new Set(['de', 'del', 'la', 'el', 'orden', 'ordene', 'porcion', 'vaso', 'x']);
+
+/** Reads the quantity written before position `start`, skipping filler words. */
+function quantityBefore(tokens, start) {
+  for (let index = start - 1; index >= 0 && index >= start - 4; index -= 1) {
+    const quantity = parseQuantityToken(tokens[index]);
+    if (quantity !== null) {
+      return tokens[index] === 'docena' && tokens[index - 1] === 'media' ? 6 : quantity;
+    }
+    if (!FILLER_TOKENS.has(tokens[index])) return null;
+  }
+  return null;
+}
+
 /**
- * Finds catalog items mentioned in a message, with the quantity written right before each one:
+ * Finds catalog items mentioned in a message, with the quantity written before each one:
  * "2 baleadas sencillas y una horchata" -> [{item: sencilla, quantity: 2}, {item: horchata, quantity: 1}].
+ * `explicitQuantity` tells "2 horchatas" (an order) apart from "¿tienen horchata?" (a question).
  */
 export function findCatalogMentions(normalizedText, catalog) {
   const tokens = normalizedText.split(' ').filter(Boolean);
@@ -89,16 +105,26 @@ export function findCatalogMentions(normalizedText, catalog) {
       if (!matches) continue;
 
       span.forEach((index) => (used[index] = true));
-      const quantity = parseQuantityToken(tokens[start - 1]) ?? 1;
-      found.push({ item, quantity, position: start });
+      const written = quantityBefore(tokens, start);
+      found.push({
+        item,
+        quantity: written ?? 1,
+        explicitQuantity: written !== null,
+        position: start,
+      });
     }
   }
 
   const merged = new Map();
   for (const mention of found.sort((a, b) => a.position - b.position)) {
     const existing = merged.get(mention.item.id);
-    if (existing) existing.quantity += mention.quantity;
-    else merged.set(mention.item.id, { item: mention.item, quantity: mention.quantity });
+    if (existing) {
+      existing.quantity += mention.quantity;
+      existing.explicitQuantity ||= mention.explicitQuantity;
+    } else {
+      const { item, quantity, explicitQuantity } = mention;
+      merged.set(item.id, { item, quantity, explicitQuantity });
+    }
   }
   return [...merged.values()];
 }

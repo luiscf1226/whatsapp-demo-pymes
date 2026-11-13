@@ -61,12 +61,13 @@ Para conectarlo a un número de prueba de Meta:
    Manager con permiso `whatsapp_business_messaging` y genera un token permanente.
 3. En **Configuración de la app > Básica** copia la **clave secreta de la app**.
 4. Inventa un verify token (cualquier texto largo).
-5. Guarda los cuatro valores como secretos, nunca en el repositorio ni en un chat:
+5. Guarda los cuatro valores como secretos, nunca en el repositorio ni en un chat. Agrega también
+   `PANEL_TOKEN`, la contraseña del panel:
 
    ```bash
    cp .env.example .env   # .env está en .gitignore
    # llena WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET,
-   # WHATSAPP_ACCESS_TOKEN y WHATSAPP_PHONE_NUMBER_ID
+   # WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID y PANEL_TOKEN
    node --env-file=.env src/server.mjs
    ```
 
@@ -75,8 +76,9 @@ Para conectarlo a un número de prueba de Meta:
    campo **messages**.
 7. Escribe al número de prueba desde un número agregado como destinatario.
 
-Con token y Phone number ID configurados, el servidor exige la clave secreta de la app y rechaza
-webhooks sin firma válida (`X-Hub-Signature-256`).
+Con token y Phone number ID configurados, el servidor no arranca sin `WHATSAPP_APP_SECRET` ni
+`PANEL_TOKEN`. Rechaza webhooks sin firma válida (`X-Hub-Signature-256`) y pide la contraseña del
+panel en todo menos `/webhook` y `/health`, así el túnel público no expone los chats.
 
 ## Pruebas
 

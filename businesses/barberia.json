@@ -51,7 +51,7 @@
       "answer": "Puedes llegar sin cita, pero quienes tienen cita pasan primero."
     },
     {
-      "keywords": ["pago", "pagar", "tarjeta", "efectivo"],
+      "keywords": ["pago", "pagar", "tarjeta", "efectivo", "cancelar con"],
       "answer": "Aceptamos efectivo y tarjeta en el local."
     },
     {
@@ -64,14 +64,18 @@
     }
   ],
   "handoffKeywords": [
-    "persona",
-    "humano",
+    "hablar con una persona",
+    "hablar con alguien",
+    "hablar con un humano",
+    "con una persona",
+    "persona real",
     "asesor",
     "encargado",
-    "barbero",
-    "hablar con alguien",
+    "encargada",
+    "dueño",
     "queja",
     "reclamo",
-    "problema"
+    "tengo un problema",
+    "hubo un problema"
   ]
 }

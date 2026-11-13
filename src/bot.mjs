@@ -3,12 +3,33 @@ import {
   findCatalogMentions,
   formatMoney,
   hasAnyKeyword,
+  hasKeyword,
   normalize,
   parseChoice,
 } from './text.mjs';
 
+// In Honduras "cancelar" also means "to pay", so only a bare "cancelar (el pedido)" cancels.
+const CANCEL_VERBS = new Set(['cancelar', 'cancela', 'cancelo', 'anular', 'anula']);
+const CANCEL_EXTRA = new Set([
+  'no',
+  'el',
+  'la',
+  'mi',
+  'todo',
+  'eso',
+  'pedido',
+  'orden',
+  'cita',
+  'mejor',
+  'por',
+  'favor',
+  'porfa',
+]);
+// A message that is only one of these words asks for a person, even without a configured phrase.
+const HANDOFF_ALONE = new Set(['persona', 'una persona', 'humano', 'asesor', 'agente']);
+const MAX_QUANTITY = 50;
+
 const WORDS = {
-  cancel: ['cancelar', 'cancela', 'cancelo', 'anular'],
   restart: ['inicio', 'menu principal', 'empezar', 'reiniciar'],
   done: [
     'listo',
@@ -78,6 +99,14 @@ const WORDS = {
 };
 
 const MAX_MISSES_BEFORE_HANDOFF = 2;
+
+function isCancelCommand(text) {
+  const tokens = text.split(' ');
+  return (
+    tokens.some((token) => CANCEL_VERBS.has(token)) &&
+    tokens.every((token) => CANCEL_VERBS.has(token) || CANCEL_EXTRA.has(token))
+  );
+}
 
 export function createBot({ businesses, store, now = () => new Date() }) {
   function business(businessId) {
@@ -183,7 +212,33 @@ export function createBot({ businesses, store, now = () => new Date() }) {
     return `🧾 *Tu pedido*\n${cartLines(biz, cart).join('\n')}\nSubtotal: *${money(biz, subtotal(cart))}*`;
   }
 
+  function tooMany(mentions) {
+    return mentions.some(({ quantity }) => quantity > MAX_QUANTITY);
+  }
+
+  function tooManyText(biz) {
+    return `Para más de ${MAX_QUANTITY} unidades mejor te atiende ${biz.staffName} y te confirma disponibilidad. Escribe *persona*, o dime una cantidad menor.`;
+  }
+
+  /** "¿Tienen horchata?" asks about an item; "2 horchatas" or "quiero horchata" orders it. */
+  function isQuestion(conversation, mentions) {
+    return conversation.lastRawText.includes('?') && !mentions.some((m) => m.explicitQuantity);
+  }
+
+  function itemInfo(biz, mentions, text) {
+    const lines = mentions.map(
+      ({ item }) =>
+        `*${item.name}* — ${money(biz, item.price)}${item.description ? `\n_${item.description}_` : ''}`,
+    );
+    const next = isOrders(biz)
+      ? `Si lo quieres, escríbeme la cantidad, por ejemplo *1 ${mentions[0].item.name.toLowerCase()}*.`
+      : 'Si quieres agendar, escribe *cita*.';
+    const opener = hasAnyKeyword(text, WORDS.priceQuestion) ? '' : 'Sí, lo tenemos 👍\n';
+    return `${opener}${lines.join('\n')}\n\n${next}`;
+  }
+
   function startOrder(biz, conversation, mentions) {
+    if (tooMany(mentions)) return [tooManyText(biz)];
     conversation.flow = { type: 'order', step: 'items', cart: [] };
     if (mentions.length === 0) {
       return [`¡Con gusto! 🙌 ¿Qué te gustaría pedir?\n\n${catalogText(biz)}`];
@@ -233,8 +288,16 @@ export function createBot({ businesses, store, now = () => new Date() }) {
       case 'items': {
         const mentions = findCatalogMentions(text, biz.catalog);
         const byNumber = choice && biz.catalog[choice - 1];
+        if (mentions.length > 0 && isQuestion(conversation, mentions)) {
+          return [itemInfo(biz, mentions, text)];
+        }
         if (mentions.length > 0 || byNumber) {
-          addToCart(flow, mentions.length > 0 ? mentions : [{ item: byNumber, quantity: 1 }]);
+          const picked = mentions.length > 0 ? mentions : [{ item: byNumber, quantity: 1 }];
+          if (tooMany(picked)) return [tooManyText(biz)];
+          addToCart(flow, picked);
+          if (hasAnyKeyword(text, WORDS.done)) {
+            return [cartText(biz, flow.cart), ...askFulfillment(biz, flow)];
+          }
           return [
             `${cartText(biz, flow.cart)}\n\n¿Algo más? Escribe otro producto o *listo* para continuar.`,
           ];
@@ -282,8 +345,12 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         return [orderSummary(biz, flow)];
       }
       case 'confirm': {
-        if (!hasAnyKeyword(text, WORDS.yes))
-          return ['Responde *confirmar* para enviar el pedido o *cancelar* para empezar de nuevo.'];
+        if (!hasAnyKeyword(text, WORDS.yes)) {
+          const ask =
+            'Responde *confirmar* para enviar el pedido o *cancelar* para empezar de nuevo.';
+          const faq = faqAnswer(biz, text);
+          return faq ? [faq, ask] : [ask];
+        }
         const fee = flow.fulfillment === 'domicilio' ? biz.delivery.fee : 0;
         const order = store.addOrder({
           businessId: biz.id,
@@ -349,8 +416,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
   function askSlot(flow) {
     flow.step = 'slot';
     const options = flow.day.slots
-      .slice(0, 9)
-      .map((minute, index) => `${index + 1}️⃣ ${formatMinutes(minute)}`)
+      .map((minute, index) => `${index + 1}. ${formatMinutes(minute)}`)
       .join('\n');
     return [`Horarios libres para *${flow.day.label}*:\n${options}\n\nResponde con el número.`];
   }
@@ -387,6 +453,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
           day = flow.days.find((d) => d.label.startsWith('Hoy'));
         if (!day && hasAnyKeyword(text, WORDS.tomorrow))
           day = flow.days.find((d) => d.label.startsWith('Mañana'));
+        if (!day) day = flow.days.find((d) => hasKeyword(text, d.weekday));
         if (!day)
           return [
             `Responde con el número del día:\n${flow.days.map((d, i) => `${i + 1}️⃣ ${d.label}`).join('\n')}`,
@@ -395,7 +462,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         return askSlot(flow);
       }
       case 'slot': {
-        const minute = choice ? flow.day.slots.slice(0, 9)[choice - 1] : undefined;
+        const minute = choice ? flow.day.slots[choice - 1] : undefined;
         if (minute === undefined) return askSlot(flow);
         flow.minute = minute;
         flow.step = 'name';
@@ -421,8 +488,11 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         ];
       }
       case 'confirm': {
-        if (!hasAnyKeyword(text, WORDS.yes))
-          return ['Responde *confirmar* para apartar la cita o *cancelar*.'];
+        if (!hasAnyKeyword(text, WORDS.yes)) {
+          const ask = 'Responde *confirmar* para apartar la cita o *cancelar*.';
+          const faq = faqAnswer(biz, text);
+          return faq ? [faq, ask] : [ask];
+        }
         if (store.isSlotTaken(biz.id, flow.day.dateKey, flow.minute)) {
           flow.day.slots = flow.day.slots.filter((minute) => minute !== flow.minute);
           return ['Uy, alguien acaba de tomar ese horario 😅. Elige otro:', ...askSlot(flow)];
@@ -462,7 +532,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
   }
 
   function route(biz, conversation, text) {
-    if (hasAnyKeyword(text, biz.handoffKeywords)) {
+    if (HANDOFF_ALONE.has(text) || hasAnyKeyword(text, biz.handoffKeywords)) {
       return handOff(
         biz,
         conversation,
@@ -470,7 +540,7 @@ export function createBot({ businesses, store, now = () => new Date() }) {
         conversation.lastRawText,
       );
     }
-    if (hasAnyKeyword(text, WORDS.cancel)) {
+    if (isCancelCommand(text)) {
       const hadFlow = Boolean(conversation.flow);
       conversation.flow = null;
       return [hadFlow ? `Listo, lo cancelé. ${mainMenu(biz)}` : mainMenu(biz)];
@@ -500,16 +570,18 @@ export function createBot({ businesses, store, now = () => new Date() }) {
     }
 
     const mentions = findCatalogMentions(text, biz.catalog);
-    if (mentions.length > 0 && hasAnyKeyword(text, WORDS.priceQuestion)) {
-      const prices = mentions
-        .map(({ item }) => `${item.name}: ${money(biz, item.price)}`)
-        .join('\n');
-      const next = isOrders(biz)
-        ? `Si lo quieres, escríbeme la cantidad, por ejemplo *2 ${mentions[0].item.name.toLowerCase()}*.`
-        : 'Si quieres agendar, escribe *cita*.';
-      return [`${prices}\n\n${next}`];
+    if (mentions.length > 0) {
+      const intentWords = isOrders(biz) ? WORDS.order : [...WORDS.appointment, ...WORDS.order];
+      const wantsIt = mentions.some((m) => m.explicitQuantity) || hasAnyKeyword(text, intentWords);
+      if (
+        !wantsIt ||
+        isQuestion(conversation, mentions) ||
+        hasAnyKeyword(text, WORDS.priceQuestion)
+      ) {
+        return [itemInfo(biz, mentions, text)];
+      }
+      return startPrimaryFlow(biz, conversation, mentions);
     }
-    if (mentions.length > 0) return startPrimaryFlow(biz, conversation, mentions);
 
     const faq = faqAnswer(biz, text);
     if (faq) return [faq];
