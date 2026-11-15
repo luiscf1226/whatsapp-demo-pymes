@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+
+# Env files (.env.example is tracked on purpose)
+.env
+.env.*
+!.env.example
+
+npm-debug.log*
