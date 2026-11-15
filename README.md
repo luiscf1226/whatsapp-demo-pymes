@@ -9,13 +9,16 @@ Demo para venderle automatización por WhatsApp a negocios de Honduras. El asist
 Incluye un **simulador web** para hacer la demo sin número real, un **panel del negocio** con
 pedidos, citas y derivaciones, y una **página de oferta** corta en `/oferta` (precios en TODO).
 
-No usa dependencias: solo Node.js 22.13 o más reciente. Todo vive en memoria y se borra al
+No usa dependencias para correr: solo Node.js 22.13 o más reciente. Todo vive en memoria y se borra al
 reiniciar el servidor.
+
+Este repo viene de `apps/whatsapp-demo` en
+[luiscf1226/evo-ai-mvp](https://github.com/luiscf1226/evo-ai-mvp), de donde se separó
+conservando el historial.
 
 ## Correr la demo
 
 ```bash
-cd apps/whatsapp-demo
 npm start
 ```
 
@@ -86,6 +89,9 @@ panel en todo menos `/webhook` y `/health`, así el túnel público no expone lo
 npm test
 ```
 
+El CI (`.github/workflows/ci.yml`) corre `npm test` con Node 22.13 en cada PR y en cada push a
+`main`.
+
 Cubren un pedido completo, un pedido para recoger, cancelación, derivación a persona (pedida y
 automática), una cita con horario ocupado, la validación de configuración y el webhook con el
 payload de ejemplo de `test/fixtures/` (verificación, firma, reintentos, avisos de entrega,
@@ -93,8 +99,8 @@ mensajes que no son texto y la respuesta de una persona saliendo por WhatsApp).
 
 ## Capturas
 
-`npm run capturas` abre el simulador en Chromium con Playwright (instalado en la raíz del repo),
-completa un pedido, una derivación y una cita, y guarda las imágenes en `docs/capturas/`. Si
+`npm install` y luego `npm run capturas` abre el simulador en Chromium con Playwright (única
+dependencia de desarrollo), completa un pedido, una derivación y una cita, y guarda las imágenes en `docs/capturas/`. Si
 Playwright no encuentra su navegador, apunta `CHROME_PATH` a un Chrome o Chromium local.
 
 ## Límites conocidos

@@ -1,6 +1,6 @@
 // Drives the simulator in a real browser: completes an order, a handoff with a reply from
 // the business, and an appointment, then saves screenshots to docs/capturas/.
-// Uses the playwright package installed at the repo root (npm ci in the repo root first).
+// Uses the playwright devDependency of this repo (run npm install first).
 // CHROME_PATH points it at a local Chrome/Chromium when Playwright's own browser is missing.
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
